@@ -397,7 +397,15 @@ let state;
 let tab = "today";
 let activeDate = todayISO();
 let observedToday = activeDate;
-let expandedId = STARTER_EXERCISES[0].id;
+const expandedIds = new Set([STARTER_EXERCISES[0].id]);
+function resetExpandedExercises(id) {
+  expandedIds.clear();
+  if (id) expandedIds.add(id);
+}
+function toggleExpandedExercise(id) {
+  if (expandedIds.has(id)) expandedIds.delete(id);
+  else expandedIds.add(id);
+}
 let catalogFilter = "Todos";
 let catalogSearch = "";
 let saveTimer;
@@ -478,7 +486,7 @@ async function resetDemo() {
     activeDate = observedToday = todayISO();
     historyMonth = activeDate.slice(0, 7);
     tab = "today";
-    expandedId = state.sessions[activeDate].selected[0];
+    resetExpandedExercises(state.sessions[activeDate].selected[0]);
     sessionHistoryOpen.clear(); catalogDetailsOpen.clear();
     catalogFilter = "Todos"; catalogSearch = "";
     closeOverlay(); render(); window.scrollTo(0, 0);
@@ -508,7 +516,7 @@ function syncSessionDay() {
   // Keep explicitly opened historical dates available for review and correction.
   if (wasViewingToday) {
     activeDate = today;
-    expandedId = "";
+    resetExpandedExercises();
     closeOverlay();
   }
   render();
@@ -836,7 +844,7 @@ function undoRemovedExercise(date, id, index) {
   const session = state.sessions[date];
   if (!session || session.selected.includes(id)) return;
   session.selected.splice(Math.min(index, session.selected.length), 0, id);
-  expandedId = id;
+  if (date === activeDate) expandedIds.add(id);
   persist(); render();
 }
 function removeExerciseWithUndo(id) {
@@ -949,7 +957,7 @@ function refreshSetProgress(input) {
   row.querySelector("[data-set-done]").checked = sets.find(set => set.id === input.dataset.setId).done;
 }
 function renderSessionExercise(ex, session, index) {
-  const isOpen = expandedId === ex.id;
+  const isOpen = expandedIds.has(ex.id);
   const sets = session.sets[ex.id] || [];
   const done = isExerciseComplete(session, ex.id);
   const pair = `${demoText("Ejercicio", "Exercise")} ${index + 1}`;
@@ -1031,7 +1039,8 @@ async function addRoutineToSession(id) {
   if (!routine) return;
   const exercises = availableRoutineExercises(routine);
   const added = exercises.filter(ex => !ensureSession().selected.includes(ex.id));
-  added.forEach(ex => addToSession(ex.id));
+  added.forEach(ex => addToSession(ex.id, false));
+  if (added.length) expandedIds.add(added[added.length - 1].id);
   try { await persistNow(); } catch { showToast(demoText("No se pudo guardar la sesión", "Could not save session")); return; }
   render();
   showToast(added.length ? `${added.length} ${added.length === 1 ? demoText("ejercicio añadido", "exercise added") : demoText("ejercicios añadidos", "exercises added")} ${demoText("a la sesión", "to the session")}` : exercises.length ? demoText("La rutina ya está en la sesión", "The routine is already in the session") : demoText("Esta rutina no tiene ejercicios disponibles", "This routine has no available exercises"));
@@ -1081,7 +1090,7 @@ function openHistoryEditor(date) {
   const session = state.sessions[date];
   if (!session) return false;
   activeDate = date;
-  expandedId = sessionExercisesForEditor(session)[0]?.id || "";
+  resetExpandedExercises(sessionExercisesForEditor(session)[0]?.id);
   tab = "today";
   closeOverlay();
   render();
@@ -1144,7 +1153,7 @@ async function deleteSession(date) {
     return false;
   }
   historyMonth = date.slice(0, 7);
-  expandedId = "";
+  resetExpandedExercises();
   tab = "history";
   closeOverlay(); render(); window.scrollTo(0, 0);
   showToast(demoText("Registro eliminado", "Record deleted"));
@@ -1252,7 +1261,7 @@ function openBackup() {
   if (DEMO_MODE) return;
   openOverlay(`<h2 id="sheet-title">Respaldo de datos</h2><p>Tus rutinas, sesiones e imágenes añadidas se guardan en este navegador. Exporta una copia para poder recuperarlas.</p><button type="button" class="backup-action" data-action="export"><span>Exportar respaldo<small>Descarga ejercicios, rutinas y sesiones en JSON</small></span><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg></button><button type="button" class="backup-action" data-action="import"><span>Importar respaldo<small>Reemplaza los datos de este dispositivo</small></span><svg viewBox="0 0 24 24"><path d="M12 20V8m0 0 4 4m-4-4-4 4M4 4h16v3"/></svg></button><div class="sheet-buttons"><button type="button" class="secondary-button" data-close-overlay>Cerrar</button></div>`);
 }
-function addToSession(id) {
+function addToSession(id, expand = true) {
   if (!state.exercises.some(ex => ex.id === id)) return;
   const session = ensureSession();
   if (session.selected.includes(id)) return;
@@ -1263,13 +1272,13 @@ function addToSession(id) {
     const previous = ex?.group === "Cardio" ? undefined : lastRegularSet(id, activeDate);
     session.sets[id] = Array.from({ length: 3 }, () => newSetFor(ex, previous));
   }
-  expandedId = id;
+  if (expand) expandedIds.add(id);
   persist();
 }
 function removeFromSession(id) {
   const session = ensureSession();
   session.selected = session.selected.filter(item => item !== id);
-  if (expandedId === id) expandedId = session.selected[0] || "";
+  expandedIds.delete(id);
   persist();
 }
 async function resizePhoto(file) {
@@ -1325,7 +1334,7 @@ async function importBackup(file) {
     state = replacement;
     activeDate = todayISO();
     tab = "today";
-    expandedId = state.exercises[0]?.id || "";
+    resetExpandedExercises(state.exercises[0]?.id);
     closeOverlay();
     render();
     showToast("Respaldo importado");
@@ -1461,7 +1470,7 @@ document.addEventListener("click", async event => {
     return;
   }
   if (action === "edit-session") { openHistoryEditor(button.dataset.date); return; }
-  if (action === "go-today") { activeDate = todayISO(); expandedId = state.sessions[activeDate]?.selected[0] || ""; tab = "today"; render(); window.scrollTo(0, 0); return; }
+  if (action === "go-today") { activeDate = todayISO(); resetExpandedExercises(state.sessions[activeDate]?.selected[0]); tab = "today"; render(); window.scrollTo(0, 0); return; }
   if (action === "go-history") { historyMonth = activeDate.slice(0, 7); tab = "history"; render(); window.scrollTo(0, 0); return; }
   if (action === "delete-session") { openDeleteSession(button.dataset.date); return; }
   if (action === "confirm-delete-session") {
@@ -1492,7 +1501,7 @@ document.addEventListener("click", async event => {
   }
   if (action === "view-image") openImagePreview(id);
   if (action === "edit-exercise") openExerciseForm(id);
-  if (action === "expand") { expandedId = expandedId === id ? "" : id; render(); }
+  if (action === "expand") { toggleExpandedExercise(id); render(); }
   if (action === "toggle-complete") { session.completed[id] = !isExerciseComplete(session, id); persist(); render(); }
   if (action === "add-set" || action === "add-drop-set") {
     const ex = getExercise(id);
@@ -1568,7 +1577,7 @@ document.addEventListener("change", event => {
     if (event.target.checked) routineDraft.exerciseIds.add(id); else routineDraft.exerciseIds.delete(id);
     updateRoutineCount(); return;
   }
-  if (event.target.id === "session-date") { activeDate = event.target.value || todayISO(); expandedId = ensureSession().selected[0] || ""; render(); return; }
+  if (event.target.id === "session-date") { activeDate = event.target.value || todayISO(); resetExpandedExercises(ensureSession().selected[0]); render(); return; }
   if (event.target.id === "import-file") { if (!DEMO_MODE && event.target.files?.[0]) importBackup(event.target.files[0]); event.target.value = ""; return; }
   if (event.target.matches("[data-set-done]")) {
     const set = ensureSession().sets[event.target.dataset.ex]?.find(item => item.id === event.target.dataset.setId);
@@ -1717,7 +1726,7 @@ async function init() {
     const revisedIllustrations = migrateKnownPanattaIllustrations(state);
     if ((DEMO_MODE && !savedState) || addedExercises || renamedExercises || revisedIllustrations || needsRoutines) await writeState(structuredClone(state));
     activeDate = observedToday = todayISO();
-    if (DEMO_MODE) expandedId = state.sessions[activeDate]?.selected[0] || "";
+    if (DEMO_MODE) resetExpandedExercises(state.sessions[activeDate]?.selected[0]);
     render();
     startOfflineImages().catch(console.warn);
   } catch (error) {
