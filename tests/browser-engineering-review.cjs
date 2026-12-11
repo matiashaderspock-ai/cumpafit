@@ -103,7 +103,7 @@ fs.mkdirSync(output, { recursive: true });
     const spanish = await spanishContext.newPage();
     await spanish.goto(base);
     await spanish.waitForFunction(() => Boolean(state));
-    await spanish.evaluate(() => { state = createDemoState(); expandedId = ensureSession().selected[0]; render(); });
+    await spanish.evaluate(() => { state = createDemoState(); resetExpandedExercises(ensureSession().selected[0]); render(); });
     await spanish.locator('[data-action="toggle-weight-unit"]').waitFor();
     for (const width of [320, 390]) {
       await spanish.setViewportSize({ width, height: 844 });
@@ -128,6 +128,24 @@ fs.mkdirSync(output, { recursive: true });
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(new URL('?demo=1', base).href);
     await page.locator('.session-list').waitFor();
+    // Multiple exercise panels must be independently expandable without editing workout data.
+    const firstPanel = page.locator('.session-card [data-action="expand"]').nth(0);
+    const secondPanel = page.locator('.session-card [data-action="expand"]').nth(1);
+    const beforeExpansion = await page.evaluate(() => JSON.stringify(state.sessions));
+    assert.equal(await firstPanel.getAttribute('aria-expanded'), 'true');
+    assert.equal(await secondPanel.getAttribute('aria-expanded'), 'false');
+    await secondPanel.click();
+    assert.equal(await firstPanel.getAttribute('aria-expanded'), 'true', 'Expanding a second exercise keeps the first open');
+    assert.equal(await secondPanel.getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('.session-card .sets-panel').count(), 2);
+    await firstPanel.click();
+    assert.equal(await firstPanel.getAttribute('aria-expanded'), 'false');
+    assert.equal(await secondPanel.getAttribute('aria-expanded'), 'true', 'Collapsing one exercise leaves the other open');
+    await firstPanel.click();
+    await secondPanel.click();
+    assert.equal(await firstPanel.getAttribute('aria-expanded'), 'true');
+    assert.equal(await secondPanel.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.evaluate(() => JSON.stringify(state.sessions)), beforeExpansion, 'Expansion does not modify the workout');
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       for (const tab of ['today', 'catalog', 'routines', 'history']) {
